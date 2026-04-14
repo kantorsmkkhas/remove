@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ClearVision - AI Watermark Remover</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/axios/1.6.2/axios.min.js"></script>
+    <style>
+        @keyframes pulse-soft {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .processing-pulse { animation: pulse-soft 2s infinite; }
+        .glass { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); }
+    </style>
+</head>
+<body class="bg-slate-900 text-white min-h-screen font-sans">
+
+    <div class="container mx-auto px-4 py-12 max-w-4xl">
+        <header class="text-center mb-12">
+            <h1 class="text-6xl font-black bg-gradient-to-r from-cyan-400 to-blue-500 bg-clip-text text-transparent italic tracking-tighter">
+                ClearVision
+            </h1>
+            <p class="text-slate-400 mt-4 text-lg font-light">Teknologi <span class="text-cyan-400 font-medium">Content-Aware</span> untuk hapus logo otomatis secara massal.</p>
+            
+            <div class="mt-8">
+                <a href="/download_all" id="btnDownloadAll" class="hidden inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-8 py-3 rounded-2xl font-bold transition-all shadow-xl active:scale-95">
+                    <span>📦</span> Download Semua (.ZIP)
+                </a>
+            </div>
+        </header>
+
+        <div id="dropzone" class="border-2 border-dashed border-slate-700 rounded-3xl p-16 text-center transition-all hover:border-cyan-500 hover:bg-slate-800/50 group cursor-pointer bg-slate-800/30 shadow-2xl">
+            <input type="file" id="fileInput" multiple class="hidden" accept="image/*">
+            <div class="text-7xl mb-6 group-hover:scale-110 transition-transform duration-300">🖼️</div>
+            <p class="text-2xl font-semibold text-slate-200">Klik atau Drop Foto di Sini</p>
+            <p class="text-slate-500 mt-3 text-sm italic">Mendukung banyak foto sekaligus</p>
+        </div>
+
+        <div id="processList" class="mt-10 space-y-4">
+            </div>
+    </div>
+
+    <script>
+        const dropzone = document.getElementById('dropzone');
+        const fileInput = document.getElementById('fileInput');
+        const processList = document.getElementById('processList');
+        const btnDownloadAll = document.getElementById('btnDownloadAll');
+
+        dropzone.onclick = () => fileInput.click();
+
+        // Drag & Drop Handling
+        dropzone.ondragover = (e) => { e.preventDefault(); dropzone.classList.add('border-cyan-500'); };
+        dropzone.ondragleave = () => dropzone.classList.remove('border-cyan-500');
+        dropzone.ondrop = (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('border-cyan-500');
+            const files = Array.from(e.dataTransfer.files);
+            files.forEach(processFile);
+        };
+
+        fileInput.onchange = (e) => {
+            const files = Array.from(e.target.files);
+            files.forEach(processFile);
+            fileInput.value = ''; // Reset
+        };
+
+        async function processFile(file) {
+            if (!file.type.startsWith('image/')) return;
+
+            const fileId = 'id-' + Math.random().toString(36).substring(7);
+            
+            // Create UI Item
+            const itemHtml = `
+                <div id="${fileId}" class="glass p-5 rounded-2xl border border-slate-700 flex flex-col gap-4 shadow-lg">
+                    <div class="flex justify-between items-center">
+                        <div class="flex items-center gap-4">
+                            <div id="preview-${fileId}" class="w-12 h-12 bg-slate-700 rounded-lg flex items-center justify-center text-xl overflow-hidden border border-slate-600">
+                                🖼️
+                            </div>
+                            <span class="truncate max-w-[250px] font-medium text-sm text-slate-300">${file.name}</span>
+                        </div>
+                        <div id="action-${fileId}" class="flex items-center gap-3">
+                            <span id="status-${fileId}" class="text-[10px] font-black uppercase tracking-widest text-cyan-400 bg-cyan-400/10 px-3 py-1 rounded-md processing-pulse">Processing...</span>
+                        </div>
+                    </div>
+                    <div class="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
+                        <div id="bar-${fileId}" class="bg-gradient-to-r from-cyan-500 to-blue-500 h-full w-0 transition-all duration-700"></div>
+                    </div>
+                </div>
+            `;
+            processList.insertAdjacentHTML('afterbegin', itemHtml);
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                const response = await axios.post('/upload', formData, {
+                    onUploadProgress: (p) => {
+                        const percent = Math.round((p.loaded * 100) / p.total);
+                        document.getElementById(`bar-${fileId}`).style.width = (percent * 0.8) + '%';
+                    }
+                });
+
+                if (response.data.status === "success") {
+                    const bar = document.getElementById(`bar-${fileId}`);
+                    const status = document.getElementById(`status-${fileId}`);
+                    const actionContainer = document.getElementById(`action-${fileId}`);
+                    const preview = document.getElementById(`preview-${fileId}`);
+                    
+                    // URL gambar (sesuaikan dengan route static Flask)
+                    const timestamp = new Date().getTime();
+                    const resultUrl = `/static/uploads/${response.data.processed}?v=${timestamp}`;
+                    
+                    bar.style.width = '100%';
+                    bar.classList.replace('from-cyan-500', 'from-green-500');
+                    
+                    status.innerText = 'Selesai ✨';
+                    status.classList.remove('processing-pulse', 'text-cyan-400', 'bg-cyan-400/10');
+                    status.classList.add('text-green-400', 'bg-green-400/10');
+
+                    // Preview Thumbnail
+                    preview.innerHTML = `<img src="${resultUrl}" class="w-full h-full object-cover">`;
+
+                    // Tombol Download
+                    actionContainer.innerHTML = `
+                        <a href="${resultUrl}" download class="text-[10px] font-bold bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-xl transition-all shadow-lg active:scale-95">
+                            DOWNLOAD
+                        </a>
+                    `;
+
+                    // Munculkan tombol download all
+                    btnDownloadAll.classList.remove('hidden');
+                }
+            } catch (error) {
+                document.getElementById(`status-${fileId}`).innerText = 'Error';
+                document.getElementById(`status-${fileId}`).classList.replace('text-cyan-400', 'text-red-400');
+                document.getElementById(`bar-${fileId}`).classList.add('bg-red-500');
+            }
+        }
+    </script>
+</body>
+</html>
